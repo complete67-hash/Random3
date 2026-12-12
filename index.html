@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brick Gallery</title>
+<style>
+html,body{margin:0;background:#111;color:#fff;font-family:system-ui,sans-serif}
+h1{font-size:20px;text-align:center;margin:18px 0 4px}
+p.hint{text-align:center;color:#aaa;font-size:13px;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-width:900px;margin:0 auto;padding:0 12px 24px}
+.grid button{padding:0;border:0;background:#222;border-radius:10px;overflow:hidden;cursor:zoom-in;aspect-ratio:3/4;transition:transform .25s,box-shadow .25s}
+.grid button:hover,.grid button:focus-visible{transform:scale(1.06);box-shadow:0 8px 24px rgba(230,59,46,.45);z-index:1;position:relative}
+.grid button.big{grid-column:span 2;aspect-ratio:auto}
+.grid img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s}
+.grid button:hover img{transform:scale(1.12)}
+#V{position:fixed;inset:0;background:#000;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;box-sizing:border-box}
+#V.open{display:flex}
+.top{display:flex;gap:8px;align-items:center}
+.top button,#b{background:#e63b2e;color:#fff;border:0;border-radius:999px;padding:10px 20px;font-size:16px;font-weight:700;cursor:pointer}
+.top .g{background:#333;padding:10px 16px}
+#b:disabled{opacity:.5}
+.vp{position:relative;overflow:hidden;border-radius:6px;touch-action:none;width:min(94vw,calc(72vh*var(--w)/var(--h)));aspect-ratio:var(--w)/var(--h)}
+.zw{position:absolute;inset:0;transform-origin:0 0}
+.zw canvas,.zw img{position:absolute;inset:0;width:100%;height:100%}
+#c{z-index:1}
+#p{z-index:2;opacity:0;transform:scale(1.04);transition:opacity 1.2s,transform 1.2s}
+#p.on{opacity:1;transform:scale(1)}
+#fx{z-index:3;pointer-events:none}
+.sm{color:#888;font-size:12px}
+</style>
+</head>
+<body>
+<h1>Tap a picture</h1>
+<p class="hint">Hover to zoom · tap to build it brick by brick</p>
+<div class="grid" id="grid"></div>
+
+<div id="V">
+  <div class="top"><button class="g" id="x">✕ Close</button><button class="g" id="zo">−</button><button class="g" id="zi">+</button><button id="b" disabled>Building…</button></div>
+  <div class="vp" id="vp"><div class="zw" id="zw"><canvas id="c"></canvas><img id="p" alt="photo"><canvas id="fx"></canvas></div></div>
+  <div class="sm">Pinch or scroll to zoom · drag to move · double-tap to zoom</div>
+</div>
+
+<script>
+const FILES=["image.jpg","image2.jpg","image3.jpg","image4.jpg","image5.jpg","image6.jpg"];
+const grid=document.getElementById('grid');
+FILES.forEach((f,i)=>{const bt=document.createElement('button');if(i==0)bt.className='big';bt.innerHTML=`<img src="${f}" alt="">`;bt.onclick=()=>openV(f);grid.appendChild(bt)});
+
+const V=document.getElementById('V'),vp=document.getElementById('vp'),zw=document.getElementById('zw');
+const c=document.getElementById('c'),x=c.getContext('2d'),fx=document.getElementById('fx'),f2=fx.getContext('2d');
+const p=document.getElementById('p'),b=document.getElementById('b');
+let W,H,S,ROWS,COLS,cols=[],run=0,z=1,tx=0,ty=0;
+
+/* zoom + pan */
+function apply(){const r=vp.getBoundingClientRect();z=Math.min(6,Math.max(1,z));
+  tx=Math.min(0,Math.max(r.width*(1-z),tx));ty=Math.min(0,Math.max(r.height*(1-z),ty));
+  zw.style.transform=`translate(${tx}px,${ty}px) scale(${z})`}
+function zoomAt(nz,cx,cy){nz=Math.min(6,Math.max(1,nz));tx=cx-(cx-tx)*nz/z;ty=cy-(cy-ty)*nz/z;z=nz;apply()}
+vp.onwheel=e=>{e.preventDefault();const r=vp.getBoundingClientRect();zoomAt(z*(e.deltaY<0?1.2:1/1.2),e.clientX-r.left,e.clientY-r.top)};
+const P=new Map();let d0=1,z0=1;
+vp.onpointerdown=e=>{vp.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);
+  if(P.size==2){const[a,q]=[...P.values()];d0=Math.hypot(a[0]-q[0],a[1]-q[1])||1;z0=z}};
+vp.onpointermove=e=>{if(!P.has(e.pointerId))return;const o=P.get(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);
+  const r=vp.getBoundingClientRect();
+  if(P.size==2){const[a,q]=[...P.values()];zoomAt(z0*Math.hypot(a[0]-q[0],a[1]-q[1])/d0,(a[0]+q[0])/2-r.left,(a[1]+q[1])/2-r.top)}
+  else{tx+=e.clientX-o[0];ty+=e.clientY-o[1];apply()}};
+vp.onpointerup=vp.onpointercancel=e=>P.delete(e.pointerId);
+vp.ondblclick=e=>{const r=vp.getBoundingClientRect();zoomAt(z>1?1:2.5,e.clientX-r.left,e.clientY-r.top)};
+document.getElementById('zi').onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(z*1.4,r.width/2,r.height/2)};
+document.getElementById('zo').onclick=()=>{const r=vp.getBoundingClientRect();zoomAt(z/1.4,r.width/2,r.height/2)};
+
+/* viewer open / close */
+let curSrc="";
+function openV(src){curSrc=src;V.classList.add('open');document.body.style.overflow='hidden';start()}
+function start(){
+  const id=++run;z=1;tx=ty=0;apply();p.classList.remove('on');f2.clearRect(0,0,fx.width,fx.height);
+  b.disabled=true;b.textContent='Building…';p.src=curSrc;
+  const im=new Image();
+  im.onload=()=>{if(id!==run)return;
+    const k=Math.min(1,1000/im.naturalWidth);W=Math.round(im.naturalWidth*k);H=Math.round(im.naturalHeight*k);
+    c.width=fx.width=W;c.height=fx.height=H;vp.style.setProperty('--w',W);vp.style.setProperty('--h',H);
+    COLS=im.naturalWidth>1200?90:60;S=W/COLS;ROWS=Math.ceil(H/S);
+    const o=document.createElement('canvas');o.width=COLS;o.height=ROWS;const g=o.getContext('2d');g.drawImage(im,0,0,COLS,ROWS);
+    const d=g.getImageData(0,0,COLS,ROWS).data;cols=[];for(let i=0;i<COLS*ROWS;i++)cols.push([d[i*4],d[i*4+1],d[i*4+2]]);
+    apply();build(id)};
+  im.src=curSrc}
+function closeV(){run++;V.classList.remove('open');document.body.style.overflow=''}
+document.getElementById('x').onclick=closeV;
+addEventListener('keydown',e=>{if(e.key=='Escape')closeV()});
+b.onclick=start;
+
+/* brick effect */
+function brick(g,cx,cy,[r,gg,bb]){
+  g.fillStyle=`rgb(${r},${gg},${bb})`;g.beginPath();g.roundRect(cx+.4,cy+.4,S-.8,S-.8,2);g.fill();
+  g.fillStyle=`rgb(${Math.min(255,r+40)},${Math.min(255,gg+40)},${Math.min(255,bb+40)})`;
+  g.beginPath();g.arc(cx+S/2,cy+S/2,S*.3,0,7);g.fill()}
+function star(g,X,Y,R,rot){g.beginPath();for(let i=0;i<8;i++){const a=rot+i*Math.PI/4,r=i%2?R*.3:R;g.lineTo(X+Math.cos(a)*r,Y+Math.sin(a)*r)}g.closePath();g.fill()}
+function heart(g,X,Y,R){g.beginPath();g.moveTo(X,Y+R*.9);g.bezierCurveTo(X-R*1.6,Y-R*.2,X-R*.7,Y-R*1.1,X,Y-R*.4);g.bezierCurveTo(X+R*.7,Y-R*1.1,X+R*1.6,Y-R*.2,X,Y+R*.9);g.fill()}
+function finale(land,id){
+  const t0=performance.now();
+  (function shine(t){if(id!==run)return;
+    const u=Math.min(1,(t-t0)/800),pos=-200+u*(W+400);
+    x.clearRect(0,0,W,H);x.drawImage(land,0,0);x.save();x.globalCompositeOperation='source-atop';
+    const gr=x.createLinearGradient(pos-160,0,pos+160,H*.2);
+    gr.addColorStop(0,'rgba(255,255,255,0)');gr.addColorStop(.5,'rgba(255,255,255,.75)');gr.addColorStop(1,'rgba(255,255,255,0)');
+    x.fillStyle=gr;x.fillRect(0,0,W,H);x.restore();
+    if(u<1)requestAnimationFrame(shine)})(t0);
+  setTimeout(()=>{if(id!==run)return;
+    p.classList.add('on');
+    const cl=['#ffd1e8','#fff3a8','#b8f0ff','#ffffff','#ffb3c7','#d9c2ff'];
+    const ps=Array.from({length:70},()=>({x:Math.random()*W,y:H*(.3+Math.random()*.8),vy:-(1.5+Math.random()*4)*H/1700,R:W*(.012+Math.random()*.02),h:Math.random()<.35,c:cl[Math.random()*cl.length|0],r:Math.random()*6,d:Math.random()*20|0}));
+    let fr=0;
+    (function sp(){if(id!==run)return;
+      f2.clearRect(0,0,W,H);fr++;
+      ps.forEach(q=>{if(fr<q.d)return;q.y+=q.vy;q.r+=.08;f2.globalAlpha=Math.max(0,1-(fr-q.d)/85);f2.fillStyle=q.c;q.h?heart(f2,q.x,q.y,q.R):star(f2,q.x,q.y,q.R*1.3,q.r)});
+      f2.globalAlpha=1;
+      if(fr<130)requestAnimationFrame(sp);else{f2.clearRect(0,0,W,H);b.textContent='Click me again';b.disabled=false}})()
+  },750)}
+function build(id){
+  x.clearRect(0,0,W,H);
+  const land=document.createElement('canvas');land.width=W;land.height=H;const L=land.getContext('2d');
+  const q=[];for(let r=ROWS-1;r>=0;r--){const row=[];for(let k=0;k<COLS;k++)row.push(r*COLS+k);row.sort(()=>Math.random()-.5);q.push(...row)}
+  const PER=Math.ceil(q.length/70);let n=0,act=[];
+  (function f(){if(id!==run)return;
+    for(let i=0;i<PER&&n<q.length;i++,n++){const k=q[n],ty=Math.floor(k/COLS)*S;
+      act.push({k,tx:(k%COLS)*S,ty,y:ty-S*8-Math.random()*S*20,v:S*.4+Math.random()*S*.4})}
+    x.clearRect(0,0,W,H);x.drawImage(land,0,0);
+    act=act.filter(a=>{a.v+=S*.12;a.y+=a.v;if(a.y>=a.ty){brick(L,a.tx,a.ty,cols[a.k]);return false}brick(x,a.tx,a.y,cols[a.k]);return true});
+    if(n<q.length||act.length)requestAnimationFrame(f);else{x.clearRect(0,0,W,H);x.drawImage(land,0,0);finale(land,id)}})()}
+</script>
+</body>
+</html>
